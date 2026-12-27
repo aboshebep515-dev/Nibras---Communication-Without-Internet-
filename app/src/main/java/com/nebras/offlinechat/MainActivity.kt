@@ -311,7 +311,7 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
         chatLog.clear()
         chatLog.addAll(items.map { it.text })
         chatView.text = if (items.isEmpty()) "ابدأ محادثتك مع جهاز مقترن"
-            else items.joinToString("\\n\\n") { (if (it.favorite) "★ " else "") + it.text }
+            else items.joinToString("\n\n") { (if (it.favorite) "★ " else "") + it.text }
     }
 
     private fun showFavorites() {
