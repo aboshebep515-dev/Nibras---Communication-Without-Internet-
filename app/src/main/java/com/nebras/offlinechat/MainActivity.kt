@@ -27,7 +27,8 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
     private lateinit var chatView: TextView
     private lateinit var deviceNames: ArrayAdapter<String>
     private val devices = mutableListOf<BluetoothDevice>()
-    private val chatLog = StringBuilder()
+    private lateinit var historyStore: ChatHistoryStore
+    private val chatLog = mutableListOf<String>()
 
     private val permissions: Array<String>
         get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -47,6 +48,8 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
             return
         }
         bluetoothAdapter = foundAdapter
+        historyStore = ChatHistoryStore(this)
+        chatLog.addAll(historyStore.load())
         chatService = BluetoothChatService(bluetoothAdapter, this)
         buildInterface()
         requestBluetoothPermissions()
@@ -85,7 +88,7 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
             }
         }
         chatView = TextView(this).apply {
-            text = "لا توجد رسائل بعد"
+            text = if (chatLog.isEmpty()) "لا توجد رسائل بعد" else chatLog.joinToString("\n")
             textSize = 16f
             setPadding(8, 12, 8, 12)
         }
@@ -182,9 +185,9 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
 
     private fun appendChat(line: String) {
         runOnUiThread {
-            if (chatLog.isNotEmpty()) chatLog.append("\n")
-            chatLog.append(line)
-            chatView.text = chatLog.toString()
+            chatLog.clear()
+            chatLog.addAll(historyStore.append(line))
+            chatView.text = chatLog.joinToString("\n")
         }
     }
 
