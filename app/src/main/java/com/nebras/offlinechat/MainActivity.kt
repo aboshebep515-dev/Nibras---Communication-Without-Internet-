@@ -2,34 +2,39 @@ package com.nebras.offlinechat
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.widget.ArrayAdapter
-import android.widget.Button
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.ListView
-import android.widget.TextView
-import android.widget.Toast
-
+import android.widget.*
+ 
 class MainActivity : Activity(), BluetoothChatService.Listener {
     private lateinit var bluetoothAdapter: BluetoothAdapter
     private lateinit var chatService: BluetoothChatService
     private lateinit var statusView: TextView
     private lateinit var chatView: TextView
+    private lateinit var messageInput: EditText
     private lateinit var deviceNames: ArrayAdapter<String>
     private val devices = mutableListOf<BluetoothDevice>()
     private lateinit var historyStore: ChatHistoryStore
     private val chatLog = mutableListOf<String>()
+    private var darkMode = true
 
+    private val navy = Color.rgb(5, 13, 34)
+    private val blue = Color.rgb(10, 35, 76)
+    private val gold = Color.rgb(245, 197, 82)
+    private val paleGold = Color.rgb(255, 225, 145)
     private val permissions: Array<String>
         get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
@@ -55,86 +60,243 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
         requestBluetoothPermissions()
     }
 
+    private fun panel(color: Int, stroke: Int = gold, radius: Float = 18f): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radius
+            setStroke(dp(2), stroke)
+        }
+
+    private fun gradientBackground(): GradientDrawable =
+        GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(
+            Color.rgb(3, 9, 25), Color.rgb(8, 28, 62), Color.rgb(4, 12, 31)
+        )).apply { cornerRadius = dp(18).toFloat() }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun styledButton(label: String, filled: Boolean = false): Button =
+        Button(this).apply {
+            text = label
+            textSize = 14f
+            isAllCaps = false
+            setTextColor(if (filled) navy else paleGold)
+            background = if (filled) panel(gold, paleGold, 16f) else panel(blue, gold, 16f)
+            minHeight = dp(48)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+        }
+
     private fun buildInterface() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(20, 24, 20, 20)
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = gradientBackground()
         }
+
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val settingsButton = styledButton("إعدادات التطبيق")
+        settingsButton.textSize = 12f
+        settingsButton.setOnClickListener { showAppSettings() }
+        val menuButton = styledButton("☰\n▼")
+        menuButton.textSize = 17f
+        menuButton.setOnClickListener { showMainMenu(it) }
+        topBar.addView(settingsButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        topBar.addView(Space(this), LinearLayout.LayoutParams(dp(12), 1))
+        topBar.addView(menuButton, LinearLayout.LayoutParams(dp(64), dp(48)))
+        
         val title = TextView(this).apply {
-            text = "نبراس\nتواصل بلا إنترنت"
-            textSize = 26f
+            text = "نــبــراس"
+            textSize = 30f
+            typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(8, 12, 8, 18)
+            setTextColor(paleGold)
+            setShadowLayer(12f, 0f, 0f, gold)
+            setPadding(0, dp(12), 0, 0)
+        }
+        val subtitle = TextView(this).apply {
+            text = "تواصل بلا إنترنت"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(196, 213, 239))
+            setPadding(0, 0, 0, dp(10))
         }
         statusView = TextView(this).apply {
             text = "بانتظار تفعيل Bluetooth"
-            textSize = 15f
-            setPadding(4, 8, 4, 8)
-        }
-        val refreshButton = Button(this).apply {
-            text = "تحديث الأجهزة المقترنة"
-            setOnClickListener { showPairedDevices() }
-        }
-        deviceNames = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
-        val deviceList = ListView(this).apply {
-            adapter = deviceNames
-            setOnItemClickListener { _, _, position, _ ->
-                devices.getOrNull(position)?.let {
-                    statusView.text = "جارٍ الاتصال..."
-                    chatService.connect(it)
-                }
-            }
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(paleGold)
+            setPadding(dp(8), dp(5), dp(8), dp(8))
         }
         chatView = TextView(this).apply {
-            text = if (chatLog.isEmpty()) "لا توجد رسائل بعد" else chatLog.joinToString("\n")
+            text = if (chatLog.isEmpty()) "ابدأ محادثتك مع جهاز مقترن" else chatLog.joinToString("\n\n")
             textSize = 16f
-            setPadding(8, 12, 8, 12)
+            gravity = Gravity.TOP or Gravity.RIGHT
+            setTextColor(Color.WHITE)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = panel(Color.rgb(7, 20, 45), gold, 20f)
+            setOnClickListener { showMessageActions() }
         }
-        val messageInput = EditText(this).apply {
-            hint = "اكتب رسالة نصية"
-            textSize = 16f
-            maxLines = 3
-        }
-        val sendButton = Button(this).apply {
-            text = "إرسال الرسالة"
-            setOnClickListener {
-                val message = messageInput.text.toString().trim()
-                if (message.isEmpty()) toast("اكتب رسالة أولاً")
-                else if (chatService.send(message)) {
-                    appendChat("أنا: $message")
-                    messageInput.text.clear()
-                } else toast("لا يوجد اتصال. اختر هاتفاً مقترناً أولاً.")
-            }
-        }
-        root.addView(title)
-        root.addView(statusView)
-        root.addView(refreshButton)
-        root.addView(deviceList, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 160
-        ))
-        root.addView(chatView, LinearLayout.LayoutParams(
+        val chatParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
-        root.addView(Button(this).apply {
-            text = "مسح سجل الرسائل"
-            setOnClickListener {
-                historyStore.clear()
-                chatLog.clear()
-                chatView.text = "تم مسح سجل الرسائل."
-                toast("تم مسح سجل الرسائل من هذا الهاتف.")
-            }
-        })
-        root.addView(messageInput)
-        root.addView(sendButton)
+        ).apply { topMargin = dp(4); bottomMargin = dp(12) }
+
+        messageInput = EditText(this).apply {
+            hint = "اكتب رسالتك..."
+            textSize = 18f
+            gravity = Gravity.TOP or Gravity.RIGHT
+            minLines = 3
+            maxLines = 5
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(177, 190, 211))
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = panel(Color.rgb(6, 17, 39), gold, 20f)
+        }
+        val inputParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(116)
+        ).apply { bottomMargin = dp(10) }
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val imageButton = styledButton("إرسال صورة")
+        imageButton.setOnClickListener { chooseImage() }
+        val sendButton = styledButton("إرسال  ➤", true)
+        sendButton.setOnClickListener { sendCurrentMessage() }
+        actions.addView(imageButton, LinearLayout.LayoutParams(0, dp(50), 1f))
+        actions.addView(Space(this), LinearLayout.LayoutParams(dp(10), 1))
+        actions.addView(sendButton, LinearLayout.LayoutParams(0, dp(50), 1f))
+
+        root.addView(topBar)
+        root.addView(title)
+        root.addView(subtitle)
+        root.addView(statusView)
+        root.addView(chatView, chatParams)
+        root.addView(messageInput, inputParams)
+        root.addView(actions)
         setContentView(root)
     }
 
-    private fun requestBluetoothPermissions() {
-        val missing = permissions.filter {
-            checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+    private fun showMainMenu(anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        popup.menu.add("الأجهزة المقترنة").setOnMenuItemClickListener { showPairedDevices(); true }
+        popup.menu.add("المحادثات السابقة").setOnMenuItemClickListener { showPreviousMessages(); true }
+        popup.menu.add("حفظ كمسودة").setOnMenuItemClickListener { saveDraft(); true }
+        popup.menu.add("المفضلة والمثبتة").setOnMenuItemClickListener { pendingFeature("المفضلة والتثبيت"); true }
+        popup.menu.add("نقل للأعلى").setOnMenuItemClickListener { pendingFeature("نقل الرسالة للأعلى"); true }
+        popup.menu.add("إخفاء من الرسائل").setOnMenuItemClickListener { pendingFeature("إخفاء الرسائل"); true }
+        popup.menu.add("الحذف المجدول").setOnMenuItemClickListener { pendingFeature("الحذف المجدول"); true }
+        popup.menu.add("حذف نهائي").setOnMenuItemClickListener { confirmClearHistory(); true }
+        popup.menu.add("معلومات الاتصال").setOnMenuItemClickListener { showConnectionInfo(); true }
+        popup.show()
+    }
+
+    private fun showAppSettings() {
+        val options = arrayOf("الوضع الليلي", "الوضع النهاري", "الإشعارات")
+        AlertDialog.Builder(this)
+            .setTitle("إعدادات التطبيق")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> { darkMode = true; toast("تم اختيار الوضع الليلي") }
+                    1 -> { darkMode = false; toast("تم اختيار الوضع النهاري") }
+                    2 -> toast("إعداد الإشعارات سيضاف لاحقًا")
+                }
+            }.setNegativeButton("إغلاق", null).show()
+    }
+
+    private fun showMessageActions() {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = panel(blue, gold)
         }
+        val actions = arrayOf("مسودة", "مفضلة", "نقل للأعلى", "إخفاء", "حذف مجدول", "حذف نهائي")
+        AlertDialog.Builder(this)
+            .setTitle("خيارات الرسالة")
+            .setItems(actions) { _, which ->
+                if (which == 5) confirmClearHistory()
+                else pendingFeature(actions[which])
+            }.setNegativeButton("إغلاق", null).show()
+    }
+
+    private fun showPreviousMessages() {
+        val items = if (chatLog.isEmpty()) arrayOf("لا توجد رسائل محفوظة") else chatLog.toTypedArray()
+        AlertDialog.Builder(this).setTitle("المحادثات السابقة")
+            .setItems(items) { _, which ->
+                if (chatLog.isNotEmpty()) {
+                    chatView.text = chatLog[which]
+                    showMessageActions()
+                }
+            }.setNegativeButton("إغلاق", null).show()
+    }
+
+    private fun saveDraft() {
+        val draft = messageInput.text.toString().trim()
+        if (draft.isEmpty()) toast("اكتب الرسالة أولاً لحفظها كمسودة")
+        else {
+            getPreferences(Context.MODE_PRIVATE).edit().putString("message_draft", draft).apply()
+            toast("تم حفظ المسودة على هذا الهاتف")
+        }
+    }
+
+    private fun pendingFeature(name: String) {
+        toast("$name: الواجهة محددة، وسيتم استكمال الوظيفة قبل إصدار التطبيق.")
+    }
+
+    private fun confirmClearHistory() {
+        AlertDialog.Builder(this).setTitle("حذف سجل الرسائل نهائيًا؟")
+            .setMessage("سيُحذف السجل المحفوظ على هذا الهاتف.")
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("حذف") { _, _ ->
+                historyStore.clear()
+                chatLog.clear()
+                chatView.text = "لا توجد رسائل بعد"
+                toast("تم حذف سجل الرسائل")
+            }.show()
+    }
+
+    private fun showConnectionInfo() {
+        AlertDialog.Builder(this).setTitle("الاتصال")
+            .setMessage("نبراس يستخدم اتصال Bluetooth مباشرًا بين هاتفين مقترنين وقريبين. لا يحتاج إلى إنترنت، لكنه ليس شبكة بعيدة أو Mesh.")
+            .setPositiveButton("حسنًا", null).show()
+    }
+
+    private fun chooseImage() {
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
+        try {
+            startActivityForResult(Intent.createChooser(intent, "اختر صورة"), REQUEST_IMAGE)
+        } catch (_: Exception) {
+            toast("تعذر فتح معرض الصور")
+        }
+    }
+
+    @Deprecated("Compatibility callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_IMAGE && resultCode == RESULT_OK && data?.data != null) {
+            toast("تم اختيار الصورة. إرسال الصور عبر Bluetooth لم يُفعّل بعد.")
+        } else if (requestCode == REQUEST_ENABLE && resultCode == RESULT_OK) startChatService()
+        else if (requestCode == REQUEST_ENABLE) statusView.text = "لم يتم تشغيل Bluetooth."
+    }
+
+    private fun sendCurrentMessage() {
+        val message = messageInput.text.toString().trim()
+        if (message.isEmpty()) toast("اكتب رسالة أولاً")
+        else if (chatService.send(message)) {
+            appendChat("أنا: $message")
+            messageInput.text.clear()
+        } else toast("لا يوجد اتصال. اختر هاتفاً مقترناً أولاً.")
+    }
+
+    private fun requestBluetoothPermissions() {
+        val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isEmpty()) enableBluetoothAndStart()
         else requestPermissions(missing.toTypedArray(), REQUEST_PERMISSIONS)
     }
@@ -159,13 +321,6 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
         }
     }
 
-    @Deprecated("Compatibility callback")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_ENABLE && resultCode == RESULT_OK) startChatService()
-        else if (requestCode == REQUEST_ENABLE) statusView.text = "لم يتم تشغيل Bluetooth."
-    }
-
     private fun startChatService() {
         chatService.start()
         statusView.text = "جاهز. اقترن بالهاتف الآخر من إعدادات Bluetooth."
@@ -179,13 +334,17 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
             devices.addAll(bluetoothAdapter.bondedDevices.sortedBy {
                 try { it.name ?: it.address } catch (_: SecurityException) { it.address }
             })
-            deviceNames.clear()
-            devices.forEach { device ->
-                val name = try { device.name ?: "هاتف غير مسمى" }
-                catch (_: SecurityException) { "هاتف" }
-                deviceNames.add("$name\n" + device.address)
-            }
-            deviceNames.notifyDataSetChanged()
+            val names = devices.map { device ->
+                val name = try { device.name ?: "هاتف غير مسمى" } catch (_: SecurityException) { "هاتف" }
+                "$name\n${device.address}"
+            }.toTypedArray()
+            AlertDialog.Builder(this).setTitle("الأجهزة المقترنة")
+                .setItems(names) { _, position ->
+                    devices.getOrNull(position)?.let {
+                        statusView.text = "جارٍ الاتصال..."
+                        chatService.connect(it)
+                    }
+                }.setNegativeButton("إغلاق", null).show()
             if (devices.isEmpty()) toast("لا توجد أجهزة مقترنة. اقترن بالهاتف الآخر من إعدادات الهاتف.")
         } catch (_: SecurityException) {
             toast("لم تُمنح صلاحية الوصول إلى الأجهزة المقترنة.")
@@ -196,7 +355,7 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
         runOnUiThread {
             chatLog.clear()
             chatLog.addAll(historyStore.append(line))
-            chatView.text = chatLog.joinToString("\n")
+            chatView.text = chatLog.joinToString("\n\n")
         }
     }
 
@@ -208,8 +367,7 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
         runOnUiThread { statusView.text = message }
     }
 
-    private fun toast(message: String) =
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 
     override fun onDestroy() {
         if (::chatService.isInitialized) chatService.stop()
@@ -219,5 +377,6 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
     companion object {
         private const val REQUEST_PERMISSIONS = 410
         private const val REQUEST_ENABLE = 411
+        private const val REQUEST_IMAGE = 412
     }
 }
