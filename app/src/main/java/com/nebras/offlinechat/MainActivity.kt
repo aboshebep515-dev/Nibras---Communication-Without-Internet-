@@ -117,6 +117,15 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
         root.addView(chatView, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
+        root.addView(Button(this).apply {
+            text = "مسح سجل الرسائل"
+            setOnClickListener {
+                historyStore.clear()
+                chatLog.clear()
+                chatView.text = "تم مسح سجل الرسائل."
+                toast("تم مسح سجل الرسائل من هذا الهاتف.")
+            }
+        })
         root.addView(messageInput)
         root.addView(sendButton)
         setContentView(root)
