@@ -247,6 +247,7 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
         val popup = PopupMenu(this, anchor)
         popup.menu.add("الأجهزة المقترنة").setOnMenuItemClickListener { showPairedDevices(); true }
         popup.menu.add("المحادثات السابقة").setOnMenuItemClickListener { showPreviousMessages(); true }
+        popup.menu.add("الرسائل المخفية").setOnMenuItemClickListener { showHiddenMessages(); true }
         popup.menu.add("حفظ كمسودة").setOnMenuItemClickListener { saveDraft(); true }
         popup.menu.add("المفضلة والمثبتة").setOnMenuItemClickListener { showFavorites(); true }
         popup.menu.add("نقل للأعلى").setOnMenuItemClickListener { moveSelectedToTop(); true }
@@ -282,6 +283,7 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
         }
         val actions = listOf(
             "مسودة" to { saveSelectedAsDraft() },
+            "استعادة" to { restoreSelectedMessage() },
             "مفضلة" to { toggleSelectedFavorite() },
             "للأعلى" to { moveSelectedToTop() },
             "إخفاء" to { hideSelectedMessage() },
@@ -335,6 +337,26 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
                 chatView.text = selectedMessage?.text
                 messageActionsBar.visibility = View.VISIBLE
             }.setNegativeButton("إغلاق", null).show()
+    }
+
+    private fun showHiddenMessages() {
+        val items = messageStore.load().filter { it.hidden }
+        if (items.isEmpty()) { toast("لا توجد رسائل مخفية"); return }
+        AlertDialog.Builder(this).setTitle("الرسائل المخفية")
+            .setItems(items.map { it.text }.toTypedArray()) { _, index ->
+                selectedMessage = items[index]
+                chatView.text = selectedMessage?.text
+                messageActionsBar.visibility = View.VISIBLE
+            }.setNegativeButton("إغلاق", null).show()
+    }
+
+    private fun restoreSelectedMessage() {
+        val item = selectedMessage ?: run { toast("اختر رسالة مخفية أولاً"); return }
+        messageStore.update(item.id) { it.copy(hidden = false) }
+        selectedMessage = null
+        messageActionsBar.visibility = View.GONE
+        refreshChatDisplay()
+        toast("تمت استعادة الرسالة")
     }
 
     private fun saveSelectedAsDraft() {
