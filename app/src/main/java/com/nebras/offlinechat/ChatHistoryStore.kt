@@ -36,6 +36,10 @@ class ChatHistoryStore(context: Context) {
         return updated
     }
 
+    fun clear() {
+        preferences.edit().remove(KEY_MESSAGES).remove("conversations").apply()
+    }
+
     companion object {
         private const val KEY_MESSAGES = "messages"
         private const val MAX_MESSAGES = 500
