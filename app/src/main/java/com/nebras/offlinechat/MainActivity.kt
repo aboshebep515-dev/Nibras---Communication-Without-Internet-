@@ -18,6 +18,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.*
 import java.io.File
 import java.io.FileOutputStream
@@ -182,8 +183,8 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
             isHorizontalScrollBarEnabled = true
             visibility = View.GONE
             background = panel(Color.rgb(7, 20, 45), gold, 14f)
-            addView(receivedImagesRow, HorizontalScrollView.LayoutParams(
-                HorizontalScrollView.LayoutParams.WRAP_CONTENT, HorizontalScrollView.LayoutParams.MATCH_PARENT
+            addView(receivedImagesRow, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.MATCH_PARENT
             ))
         }
         val inputParams = LinearLayout.LayoutParams(
@@ -297,9 +298,9 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
         }
         return HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            addView(bar, HorizontalScrollView.LayoutParams(
-                HorizontalScrollView.LayoutParams.WRAP_CONTENT,
-                HorizontalScrollView.LayoutParams.MATCH_PARENT
+            addView(bar, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
             ))
         }
     }
