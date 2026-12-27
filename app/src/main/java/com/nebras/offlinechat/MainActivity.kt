@@ -200,6 +200,7 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
         popup.menu.add("إخفاء من الرسائل").setOnMenuItemClickListener { hideSelectedMessage(); true }
         popup.menu.add("الحذف المجدول").setOnMenuItemClickListener { scheduleSelectedDelete(); true }
         popup.menu.add("حذف نهائي").setOnMenuItemClickListener { deleteSelectedMessage(); true }
+        popup.menu.add("مسح كل السجل").setOnMenuItemClickListener { confirmClearHistory(); true }
         popup.menu.add("معلومات الاتصال").setOnMenuItemClickListener { showConnectionInfo(); true }
         popup.show()
     }
@@ -341,17 +342,6 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
                 refreshChatDisplay()
                 toast("تم حذف الرسالة")
             }.show()
-    }
-
-    private fun showPreviousMessages() {
-        val items = if (chatLog.isEmpty()) arrayOf("لا توجد رسائل محفوظة") else chatLog.toTypedArray()
-        AlertDialog.Builder(this).setTitle("المحادثات السابقة")
-            .setItems(items) { _, which ->
-                if (chatLog.isNotEmpty()) {
-                    chatView.text = chatLog[which]
-                    showMessageActions()
-                }
-            }.setNegativeButton("إغلاق", null).show()
     }
 
     private fun saveDraft() {
