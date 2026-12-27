@@ -3,9 +3,8 @@ package com.nebras.offlinechat
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.io.OutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -20,6 +19,7 @@ class BluetoothChatService(
     interface Listener {
         fun onConnected(deviceName: String)
         fun onMessage(message: String)
+        fun onImage(fileName: String, bytes: ByteArray)
         fun onStatus(message: String)
     }
 
@@ -28,13 +28,15 @@ class BluetoothChatService(
             UUID.fromString("8f3d2a10-6c7b-4e9a-9a21-4d5f7c8b9012")
         private const val SERVICE_NAME = "NebrasOfflineMessenger"
         private const val MAX_MESSAGE_LENGTH = 4096
+        private const val MAX_IMAGE_BYTES = 5 * 1024 * 1024
+        private const val MAX_FILE_NAME_BYTES = 255
     }
 
     private val running = AtomicBoolean(false)
     private val writeLock = Any()
     @Volatile private var serverSocket: android.bluetooth.BluetoothServerSocket? = null
     @Volatile private var activeSocket: BluetoothSocket? = null
-    @Volatile private var outputStream: OutputStream? = null
+    @Volatile private var outputStream: DataOutputStream? = null
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
@@ -69,7 +71,7 @@ class BluetoothChatService(
         synchronized(writeLock) {
             try { activeSocket?.close() } catch (_: Exception) {}
             activeSocket = socket
-            outputStream = socket.outputStream
+            outputStream = DataOutputStream(socket.outputStream)
         }
         val name = try { socket.remoteDevice.name ?: "الهاتف الآخر" }
         catch (_: SecurityException) { "الهاتف الآخر" }
@@ -77,10 +79,30 @@ class BluetoothChatService(
 
         Thread({
             try {
-                val reader = BufferedReader(InputStreamReader(socket.inputStream, Charsets.UTF_8))
+                val input = DataInputStream(socket.inputStream)
                 while (running.get() && socket.isConnected) {
-                    val line = reader.readLine() ?: break
-                    if (line.length <= MAX_MESSAGE_LENGTH) listener.onMessage(line)
+                    when (input.readUnsignedByte().toChar()) {
+                        'T' -> {
+                            val length = input.readInt()
+                            if (length in 1..MAX_MESSAGE_LENGTH) {
+                                val bytes = ByteArray(length)
+                                input.readFully(bytes)
+                                listener.onMessage(String(bytes, Charsets.UTF_8))
+                            } else throw IllegalStateException("حجم رسالة غير صالح")
+                        }
+                        'I' -> {
+                            val nameLength = input.readInt()
+                            if (nameLength !in 1..MAX_FILE_NAME_BYTES) throw IllegalStateException("اسم ملف غير صالح")
+                            val nameBytes = ByteArray(nameLength)
+                            input.readFully(nameBytes)
+                            val imageLength = input.readInt()
+                            if (imageLength !in 1..MAX_IMAGE_BYTES) throw IllegalStateException("حجم صورة غير مسموح")
+                            val imageBytes = ByteArray(imageLength)
+                            input.readFully(imageBytes)
+                            listener.onImage(String(nameBytes, Charsets.UTF_8), imageBytes)
+                        }
+                        else -> throw IllegalStateException("نوع بيانات غير معروف")
+                    }
                 }
             } catch (_: Exception) {
                 if (running.get()) listener.onStatus("انقطع الاتصال.")
@@ -101,12 +123,36 @@ class BluetoothChatService(
         return try {
             synchronized(writeLock) {
                 val stream = outputStream ?: return false
-                stream.write((clean + "\n").toByteArray(Charsets.UTF_8))
+                val bytes = clean.toByteArray(Charsets.UTF_8)
+                stream.writeByte('T'.code)
+                stream.writeInt(bytes.size)
+                stream.write(bytes)
                 stream.flush()
             }
             true
         } catch (_: Exception) {
             listener.onStatus("تعذر إرسال الرسالة. تحقق من الاتصال.")
+            false
+        }
+    }
+
+    fun sendImage(fileName: String, bytes: ByteArray): Boolean {
+        if (bytes.isEmpty() || bytes.size > MAX_IMAGE_BYTES) return false
+        val safeName = fileName.substringAfterLast('/').take(80).ifBlank { "image.jpg" }
+        val nameBytes = safeName.toByteArray(Charsets.UTF_8)
+        return try {
+            synchronized(writeLock) {
+                val stream = outputStream ?: return false
+                stream.writeByte('I'.code)
+                stream.writeInt(nameBytes.size)
+                stream.write(nameBytes)
+                stream.writeInt(bytes.size)
+                stream.write(bytes)
+                stream.flush()
+            }
+            true
+        } catch (_: Exception) {
+            listener.onStatus("تعذر إرسال الصورة. تحقق من الاتصال.")
             false
         }
     }
