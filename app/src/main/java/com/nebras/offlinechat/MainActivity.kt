@@ -35,6 +35,7 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
     private var selectedMessage: NebrasMessage? = null
     private val chatLog = mutableListOf<String>()
     private var darkMode = true
+    private lateinit var rootContainer: LinearLayout
 
     private val navy = Color.rgb(5, 13, 34)
     private val blue = Color.rgb(10, 35, 76)
@@ -58,6 +59,7 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
             return
         }
         bluetoothAdapter = foundAdapter
+        darkMode = getPreferences(Context.MODE_PRIVATE).getBoolean("dark_mode", true)
         historyStore = ChatHistoryStore(this)
         messageStore = MessageActionsStore(this)
         if (messageStore.load().isEmpty()) historyStore.load().forEach { messageStore.add(it) }
@@ -101,6 +103,7 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
             background = gradientBackground()
         }
 
+        rootContainer = root
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -192,6 +195,33 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
         setContentView(root)
     }
 
+    private fun applyTheme(useDark: Boolean) {
+        darkMode = useDark
+        getPreferences(Context.MODE_PRIVATE).edit().putBoolean("dark_mode", useDark).apply()
+        if (!::rootContainer.isInitialized) return
+        if (useDark) {
+            rootContainer.background = gradientBackground()
+            chatView.setTextColor(Color.WHITE)
+            chatView.background = panel(Color.rgb(7, 20, 45), gold, 20f)
+            messageInput.setTextColor(Color.WHITE)
+            messageInput.setHintTextColor(Color.rgb(177, 190, 211))
+            messageInput.background = panel(Color.rgb(6, 17, 39), gold, 20f)
+            statusView.setTextColor(paleGold)
+        } else {
+            rootContainer.background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(225, 237, 250), Color.rgb(244, 247, 252))
+            )
+            chatView.setTextColor(Color.rgb(18, 34, 58))
+            chatView.background = panel(Color.WHITE, gold, 20f)
+            messageInput.setTextColor(Color.rgb(18, 34, 58))
+            messageInput.setHintTextColor(Color.GRAY)
+            messageInput.background = panel(Color.WHITE, gold, 20f)
+            statusView.setTextColor(Color.rgb(18, 34, 58))
+        }
+        toast(if (useDark) "تم تفعيل الوضع الليلي" else "تم تفعيل الوضع النهاري")
+    }
+
     private fun showMainMenu(anchor: View) {
         val popup = PopupMenu(this, anchor)
         popup.menu.add("الأجهزة المقترنة").setOnMenuItemClickListener { showPairedDevices(); true }
@@ -213,8 +243,8 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
             .setTitle("إعدادات التطبيق")
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> { darkMode = true; toast("تم اختيار الوضع الليلي") }
-                    1 -> { darkMode = false; toast("تم اختيار الوضع النهاري") }
+                    0 -> applyTheme(true)
+                    1 -> applyTheme(false)
                     2 -> toast("إعداد الإشعارات سيضاف لاحقًا")
                     3 -> restoreDraft()
                 }
