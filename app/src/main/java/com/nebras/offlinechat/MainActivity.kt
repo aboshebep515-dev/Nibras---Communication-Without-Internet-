@@ -28,6 +28,9 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
     private lateinit var deviceNames: ArrayAdapter<String>
     private val devices = mutableListOf<BluetoothDevice>()
     private lateinit var historyStore: ChatHistoryStore
+    private lateinit var messageStore: MessageActionsStore
+    private lateinit var messageActionsBar: LinearLayout
+    private var selectedMessage: NebrasMessage? = null
     private val chatLog = mutableListOf<String>()
     private var darkMode = true
 
@@ -54,7 +57,9 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
         }
         bluetoothAdapter = foundAdapter
         historyStore = ChatHistoryStore(this)
-        chatLog.addAll(historyStore.load())
+        messageStore = MessageActionsStore(this)
+        if (messageStore.load().isEmpty()) historyStore.load().forEach { messageStore.add(it) }
+        chatLog.addAll(messageStore.load().filterNot { it.hidden }.map { it.text })
         chatService = BluetoothChatService(bluetoothAdapter, this)
         buildInterface()
         requestBluetoothPermissions()
@@ -139,7 +144,7 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
             setTextColor(Color.WHITE)
             setPadding(dp(14), dp(14), dp(14), dp(14))
             background = panel(Color.rgb(7, 20, 45), gold, 20f)
-            setOnClickListener { showMessageActions() }
+            setOnClickListener { showPreviousMessages() }
         }
         val chatParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
@@ -156,6 +161,7 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
             setPadding(dp(16), dp(14), dp(16), dp(14))
             background = panel(Color.rgb(6, 17, 39), gold, 20f)
         }
+        messageActionsBar = buildMessageActionBar().apply { visibility = View.GONE }
         val inputParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(116)
         ).apply { bottomMargin = dp(10) }
@@ -178,6 +184,7 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
         root.addView(subtitle)
         root.addView(statusView)
         root.addView(chatView, chatParams)
+        root.addView(messageActionsBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)))
         root.addView(messageInput, inputParams)
         root.addView(actions)
         setContentView(root)
@@ -188,17 +195,17 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
         popup.menu.add("الأجهزة المقترنة").setOnMenuItemClickListener { showPairedDevices(); true }
         popup.menu.add("المحادثات السابقة").setOnMenuItemClickListener { showPreviousMessages(); true }
         popup.menu.add("حفظ كمسودة").setOnMenuItemClickListener { saveDraft(); true }
-        popup.menu.add("المفضلة والمثبتة").setOnMenuItemClickListener { pendingFeature("المفضلة والتثبيت"); true }
-        popup.menu.add("نقل للأعلى").setOnMenuItemClickListener { pendingFeature("نقل الرسالة للأعلى"); true }
-        popup.menu.add("إخفاء من الرسائل").setOnMenuItemClickListener { pendingFeature("إخفاء الرسائل"); true }
-        popup.menu.add("الحذف المجدول").setOnMenuItemClickListener { pendingFeature("الحذف المجدول"); true }
-        popup.menu.add("حذف نهائي").setOnMenuItemClickListener { confirmClearHistory(); true }
+        popup.menu.add("المفضلة والمثبتة").setOnMenuItemClickListener { showFavorites(); true }
+        popup.menu.add("نقل للأعلى").setOnMenuItemClickListener { moveSelectedToTop(); true }
+        popup.menu.add("إخفاء من الرسائل").setOnMenuItemClickListener { hideSelectedMessage(); true }
+        popup.menu.add("الحذف المجدول").setOnMenuItemClickListener { scheduleSelectedDelete(); true }
+        popup.menu.add("حذف نهائي").setOnMenuItemClickListener { deleteSelectedMessage(); true }
         popup.menu.add("معلومات الاتصال").setOnMenuItemClickListener { showConnectionInfo(); true }
         popup.show()
     }
 
     private fun showAppSettings() {
-        val options = arrayOf("الوضع الليلي", "الوضع النهاري", "الإشعارات")
+        val options = arrayOf("الوضع الليلي", "الوضع النهاري", "الإشعارات", "استرجاع المسودة")
         AlertDialog.Builder(this)
             .setTitle("إعدادات التطبيق")
             .setItems(options) { _, which ->
@@ -206,24 +213,134 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
                     0 -> { darkMode = true; toast("تم اختيار الوضع الليلي") }
                     1 -> { darkMode = false; toast("تم اختيار الوضع النهاري") }
                     2 -> toast("إعداد الإشعارات سيضاف لاحقًا")
+                    3 -> restoreDraft()
                 }
             }.setNegativeButton("إغلاق", null).show()
     }
 
-    private fun showMessageActions() {
+    private fun buildMessageActionBar(): LinearLayout {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            background = panel(blue, gold)
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(4), dp(2), dp(4), dp(2))
+            background = panel(blue, gold, 14f)
         }
-        val actions = arrayOf("مسودة", "مفضلة", "نقل للأعلى", "إخفاء", "حذف مجدول", "حذف نهائي")
-        AlertDialog.Builder(this)
-            .setTitle("خيارات الرسالة")
-            .setItems(actions) { _, which ->
-                if (which == 5) confirmClearHistory()
-                else pendingFeature(actions[which])
+        val actions = listOf(
+            "مسودة" to { saveSelectedAsDraft() },
+            "مفضلة" to { toggleSelectedFavorite() },
+            "للأعلى" to { moveSelectedToTop() },
+            "إخفاء" to { hideSelectedMessage() },
+            "حذف مجدول" to { scheduleSelectedDelete() },
+            "حذف نهائي" to { deleteSelectedMessage() }
+        )
+        actions.forEach { (label, action) ->
+            val button = styledButton(label)
+            button.textSize = 10f
+            bar.addView(button, LinearLayout.LayoutParams(
+                dp(if (label == "حذف مجدول") 94 else 76), dp(44)
+            ).apply { marginStart = dp(2); marginEnd = dp(2) })
+            button.setOnClickListener { action() }
+        }
+        return bar
+    }
+
+    private fun refreshChatDisplay() {
+        val items = messageStore.load().filterNot { it.hidden }
+            .sortedWith(compareByDescending<NebrasMessage> { it.pinned }.thenBy { it.createdAt })
+        chatLog.clear()
+        chatLog.addAll(items.map { it.text })
+        chatView.text = if (items.isEmpty()) "ابدأ محادثتك مع جهاز مقترن"
+            else items.joinToString("\\n\\n") { (if (it.favorite) "★ " else "") + it.text }
+    }
+
+    private fun showFavorites() {
+        val items = messageStore.load().filter { it.favorite || it.pinned }
+        if (items.isEmpty()) { toast("لا توجد رسائل مفضلة أو مثبتة"); return }
+        AlertDialog.Builder(this).setTitle("المفضلة والمثبتة")
+            .setItems(items.map { it.text }.toTypedArray()) { _, index ->
+                selectedMessage = items[index]
+                chatView.text = selectedMessage?.text
+                messageActionsBar.visibility = View.VISIBLE
             }.setNegativeButton("إغلاق", null).show()
+    }
+
+    private fun showPreviousMessages() {
+        val items = messageStore.load().filterNot { it.hidden }
+            .sortedWith(compareByDescending<NebrasMessage> { it.pinned }.thenByDescending { it.createdAt })
+        if (items.isEmpty()) { toast("لا توجد رسائل محفوظة"); return }
+        AlertDialog.Builder(this).setTitle("المحادثات السابقة")
+            .setItems(items.map { it.text }.toTypedArray()) { _, index ->
+                selectedMessage = items[index]
+                chatView.text = selectedMessage?.text
+                messageActionsBar.visibility = View.VISIBLE
+            }.setNegativeButton("إغلاق", null).show()
+    }
+
+    private fun saveSelectedAsDraft() {
+        val item = selectedMessage
+        val draft = item?.text ?: messageInput.text.toString().trim()
+        if (draft.isBlank()) { toast("لا توجد رسالة لحفظها"); return }
+        getPreferences(Context.MODE_PRIVATE).edit().putString("message_draft", draft).apply()
+        toast("تم حفظ المسودة على الهاتف")
+    }
+
+    private fun restoreDraft() {
+        val draft = getPreferences(Context.MODE_PRIVATE).getString("message_draft", null)
+        if (draft.isNullOrBlank()) toast("لا توجد مسودة محفوظة")
+        else { messageInput.setText(draft); messageInput.setSelection(draft.length) }
+    }
+
+    private fun toggleSelectedFavorite() {
+        val item = selectedMessage ?: run { toast("افتح رسالة أولاً"); return }
+        messageStore.update(item.id) { it.copy(favorite = !it.favorite) }
+        selectedMessage = messageStore.load().find { it.id == item.id }
+        toast(if (selectedMessage?.favorite == true) "أضيفت للمفضلة" else "أزيلت من المفضلة")
+        refreshChatDisplay()
+    }
+
+    private fun moveSelectedToTop() {
+        val item = selectedMessage ?: run { toast("افتح رسالة من المحادثات أولاً"); return }
+        messageStore.update(item.id) { it.copy(pinned = true) }
+        selectedMessage = messageStore.load().find { it.id == item.id }
+        refreshChatDisplay()
+        toast("تم تثبيت الرسالة أعلى القائمة")
+    }
+
+    private fun hideSelectedMessage() {
+        val item = selectedMessage ?: run { toast("افتح رسالة أولاً"); return }
+        messageStore.update(item.id) { it.copy(hidden = true) }
+        selectedMessage = null
+        messageActionsBar.visibility = View.GONE
+        refreshChatDisplay()
+        toast("أخفيت الرسالة من القائمة")
+    }
+
+    private fun scheduleSelectedDelete() {
+        val item = selectedMessage ?: run { toast("افتح رسالة أولاً"); return }
+        val choices = arrayOf("بعد ساعة", "بعد 24 ساعة", "بعد 7 أيام")
+        val delays = longArrayOf(3600000L, 86400000L, 604800000L)
+        AlertDialog.Builder(this).setTitle("جدولة حذف الرسالة")
+            .setItems(choices) { _, which ->
+                messageStore.update(item.id) { it.copy(deleteAt = System.currentTimeMillis() + delays[which]) }
+                selectedMessage = null
+                messageActionsBar.visibility = View.GONE
+                toast("ستُحذف بعد الموعد عند فتح التطبيق")
+            }.setNegativeButton("إلغاء", null).show()
+    }
+
+    private fun deleteSelectedMessage() {
+        val item = selectedMessage ?: run { toast("افتح رسالة أولاً"); return }
+        AlertDialog.Builder(this).setTitle("حذف الرسالة نهائيًا؟")
+            .setMessage("لن يمكن استرجاعها من هذا الهاتف.")
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("حذف") { _, _ ->
+                messageStore.delete(item.id)
+                selectedMessage = null
+                messageActionsBar.visibility = View.GONE
+                refreshChatDisplay()
+                toast("تم حذف الرسالة")
+            }.show()
     }
 
     private fun showPreviousMessages() {
@@ -256,7 +373,10 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
             .setNegativeButton("إلغاء", null)
             .setPositiveButton("حذف") { _, _ ->
                 historyStore.clear()
+                messageStore.clear()
                 chatLog.clear()
+                selectedMessage = null
+                messageActionsBar.visibility = View.GONE
                 chatView.text = "لا توجد رسائل بعد"
                 toast("تم حذف سجل الرسائل")
             }.show()
@@ -353,9 +473,9 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
 
     private fun appendChat(line: String) {
         runOnUiThread {
-            chatLog.clear()
-            chatLog.addAll(historyStore.append(line))
-            chatView.text = chatLog.joinToString("\n\n")
+            historyStore.append(line)
+            messageStore.add(line)
+            refreshChatDisplay()
         }
     }
 
