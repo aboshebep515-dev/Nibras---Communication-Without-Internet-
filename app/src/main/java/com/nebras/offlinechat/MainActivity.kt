@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -32,6 +33,8 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
     private lateinit var historyStore: ChatHistoryStore
     private lateinit var messageStore: MessageActionsStore
     private lateinit var messageActionsBar: HorizontalScrollView
+    private lateinit var receivedImagesRow: LinearLayout
+    private lateinit var receivedImagesScroll: HorizontalScrollView
     private var selectedMessage: NebrasMessage? = null
     private val chatLog = mutableListOf<String>()
     private var darkMode = true
@@ -66,6 +69,7 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
         chatLog.addAll(messageStore.load().filterNot { it.hidden }.map { it.text })
         chatService = BluetoothChatService(bluetoothAdapter, this)
         buildInterface()
+        loadReceivedImagePreviews()
         if (!darkMode) applyTheme(false)
         requestBluetoothPermissions()
     }
@@ -168,6 +172,20 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
             background = panel(Color.rgb(6, 17, 39), gold, 20f)
         }
         messageActionsBar = buildMessageActionBar().apply { visibility = View.GONE }
+        receivedImagesRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        receivedImagesScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = true
+            visibility = View.GONE
+            background = panel(Color.rgb(7, 20, 45), gold, 14f)
+            addView(receivedImagesRow, HorizontalScrollView.LayoutParams(
+                HorizontalScrollView.LayoutParams.WRAP_CONTENT, HorizontalScrollView.LayoutParams.MATCH_PARENT
+            ))
+        }
         val inputParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(116)
         ).apply { bottomMargin = dp(10) }
@@ -190,6 +208,7 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
         root.addView(subtitle)
         root.addView(statusView)
         root.addView(chatView, chatParams)
+        root.addView(receivedImagesScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(104)).apply { bottomMargin = dp(6) })
         root.addView(messageActionsBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)))
         root.addView(messageInput, inputParams)
         root.addView(actions)
@@ -459,12 +478,52 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
                 val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(60)
                 val output = File(folder, "${System.currentTimeMillis()}-$safeName")
                 FileOutputStream(output).use { it.write(bytes) }
-                appendChat("📷 صورة مستلمة: $safeName")
-                runOnUiThread { toast("وصلت صورة وحُفظت داخل التطبيق") }
+                runOnUiThread {
+                    addReceivedImagePreview(output)
+                    appendChat("📷 صورة مستلمة: $safeName")
+                    toast("وصلت صورة وحُفظت وعُرضت داخل المحادثة")
+                }
             } catch (_: Exception) {
                 runOnUiThread { toast("وصلت صورة لكن تعذر حفظها") }
             }
         }, "Nebras-Image-Saver").start()
+    }
+
+    private fun loadReceivedImagePreviews() {
+        val folder = File(filesDir, "received-images")
+        if (!folder.exists()) return
+        folder.listFiles()?.filter { it.isFile && it.length() > 0L }
+            ?.sortedBy { it.lastModified() }
+            ?.forEach { addReceivedImagePreview(it) }
+    }
+
+    private fun addReceivedImagePreview(file: File) {
+        if (!::receivedImagesRow.isInitialized || !file.exists()) return
+        val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return
+        val preview = ImageView(this).apply {
+            setImageBitmap(bitmap)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = panel(Color.rgb(7, 20, 45), gold, 12f)
+            contentDescription = "صورة مستلمة: ${file.name}"
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+            setOnClickListener {
+                val fullImage = ImageView(this@MainActivity).apply {
+                    setImageBitmap(BitmapFactory.decodeFile(file.absolutePath))
+                    adjustViewBounds = true
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("عرض الصورة")
+                    .setView(ScrollView(this@MainActivity).apply { addView(fullImage) })
+                    .setPositiveButton("إغلاق", null)
+                    .show()
+            }
+        }
+        receivedImagesRow.addView(preview, LinearLayout.LayoutParams(dp(96), dp(88)).apply {
+            marginStart = dp(4)
+            marginEnd = dp(4)
+        })
+        receivedImagesScroll.visibility = View.VISIBLE
     }
 
     private fun sendCurrentMessage() {
