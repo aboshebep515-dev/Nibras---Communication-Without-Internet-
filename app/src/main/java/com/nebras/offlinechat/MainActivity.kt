@@ -385,10 +385,6 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
         }
     }
 
-    private fun pendingFeature(name: String) {
-        toast("$name: الواجهة محددة، وسيتم استكمال الوظيفة قبل إصدار التطبيق.")
-    }
-
     private fun confirmClearHistory() {
         AlertDialog.Builder(this).setTitle("حذف سجل الرسائل نهائيًا؟")
             .setMessage("سيُحذف السجل المحفوظ على هذا الهاتف.")
