@@ -31,7 +31,7 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
     private val devices = mutableListOf<BluetoothDevice>()
     private lateinit var historyStore: ChatHistoryStore
     private lateinit var messageStore: MessageActionsStore
-    private lateinit var messageActionsBar: LinearLayout
+    private lateinit var messageActionsBar: HorizontalScrollView
     private var selectedMessage: NebrasMessage? = null
     private val chatLog = mutableListOf<String>()
     private var darkMode = true
@@ -66,6 +66,7 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
         chatLog.addAll(messageStore.load().filterNot { it.hidden }.map { it.text })
         chatService = BluetoothChatService(bluetoothAdapter, this)
         buildInterface()
+        if (!darkMode) applyTheme(false)
         requestBluetoothPermissions()
     }
 
@@ -251,7 +252,7 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
             }.setNegativeButton("إغلاق", null).show()
     }
 
-    private fun buildMessageActionBar(): LinearLayout {
+    private fun buildMessageActionBar(): HorizontalScrollView {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -275,7 +276,13 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
             ).apply { marginStart = dp(2); marginEnd = dp(2) })
             button.setOnClickListener { action() }
         }
-        return bar
+        return HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(bar, HorizontalScrollView.LayoutParams(
+                HorizontalScrollView.LayoutParams.WRAP_CONTENT,
+                HorizontalScrollView.LayoutParams.MATCH_PARENT
+            ))
+        }
     }
 
     private fun refreshChatDisplay() {
