@@ -18,6 +18,8 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.*
+import java.io.File
+import java.io.FileOutputStream
  
 class MainActivity : Activity(), BluetoothChatService.Listener {
     private lateinit var bluetoothAdapter: BluetoothAdapter
@@ -391,9 +393,45 @@ class MainActivity : Activity(), BluetoothChatService.Listener {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQUEST_IMAGE && resultCode == RESULT_OK && data?.data != null) {
-            toast("تم اختيار الصورة. إرسال الصور عبر Bluetooth لم يُفعّل بعد.")
+            sendSelectedImage(data.data!!)
         } else if (requestCode == REQUEST_ENABLE && resultCode == RESULT_OK) startChatService()
         else if (requestCode == REQUEST_ENABLE) statusView.text = "لم يتم تشغيل Bluetooth."
+    }
+
+    private fun sendSelectedImage(uri: android.net.Uri) {
+        Thread({
+            try {
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("تعذر قراءة الصورة")
+                if (bytes.isEmpty() || bytes.size > 5 * 1024 * 1024) {
+                    runOnUiThread { toast("اختر صورة لا يتجاوز حجمها 5 ميجابايت") }
+                    return@Thread
+                }
+                val name = uri.lastPathSegment?.substringAfterLast('/')?.take(80) ?: "image.jpg"
+                val sent = chatService.sendImage(name, bytes)
+                runOnUiThread {
+                    if (sent) appendChat("📷 أرسلت صورة: $name")
+                    else toast("لا يوجد اتصال Bluetooth لإرسال الصورة")
+                }
+            } catch (error: Exception) {
+                runOnUiThread { toast("تعذر إرسال الصورة: ${error.message ?: "خطأ"}") }
+            }
+        }, "Nebras-Image-Sender").start()
+    }
+
+    override fun onImage(fileName: String, bytes: ByteArray) {
+        Thread({
+            try {
+                val folder = File(filesDir, "received-images").apply { mkdirs() }
+                val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(60)
+                val output = File(folder, "${System.currentTimeMillis()}-$safeName")
+                FileOutputStream(output).use { it.write(bytes) }
+                appendChat("📷 صورة مستلمة: $safeName")
+                runOnUiThread { toast("وصلت صورة وحُفظت داخل التطبيق") }
+            } catch (_: Exception) {
+                runOnUiThread { toast("وصلت صورة لكن تعذر حفظها") }
+            }
+        }, "Nebras-Image-Saver").start()
     }
 
     private fun sendCurrentMessage() {
